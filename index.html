@@ -5801,23 +5801,38 @@ body.time-scroll-open { overflow: hidden; }
 
           this.master = this.ctx.createGain();
           this.master.gain.value = 0.0001;
-          this.master.connect(this.ctx.destination);
+          // 总线压一道：多路烟花、钟声、风声叠在一起也顶不破
+          this.comp = this.ctx.createDynamicsCompressor();
+          this.comp.threshold.value = -18;
+          this.comp.knee.value = 24;
+          this.comp.ratio.value = 3.2;
+          this.comp.attack.value = 0.008;
+          this.comp.release.value = 0.24;
+          this.master.connect(this.comp);
+          this.comp.connect(this.ctx.destination);
 
+          // 混响：低通过的衰减噪声卷积，替掉原来 0.38 反馈的延时线（那是糊音的来源）
+          const irLen = Math.floor(this.ctx.sampleRate * 2.4);
+          const ir = this.ctx.createBuffer(2, irLen, this.ctx.sampleRate);
+          for (let ch = 0; ch < 2; ch++) {
+            const d = ir.getChannelData(ch);
+            let acc = 0;
+            for (let i = 0; i < irLen; i++) {
+              const n = Math.random() * 2 - 1;
+              acc += 0.16 * (n - acc);
+              d[i] = acc * Math.pow(1 - i / irLen, 2.6);
+            }
+          }
+          const conv = this.ctx.createConvolver();
+          conv.buffer = ir;
+          const wet = this.ctx.createGain();
+          wet.gain.value = 0.32;
           this.echo = this.ctx.createGain();
-          const delay = this.ctx.createDelay(1.0);
-          delay.delayTime.value = 0.36;
-          const fb = this.ctx.createGain();
-          fb.gain.value = 0.38;
-          const lp = this.ctx.createBiquadFilter();
-          lp.type = "lowpass";
-          lp.frequency.value = 1750;
-
+          this.echo.gain.value = 0.82;
           this.echo.connect(this.master);
-          this.echo.connect(delay);
-          delay.connect(lp);
-          lp.connect(fb);
-          fb.connect(delay);
-          lp.connect(this.master);
+          this.echo.connect(wet);
+          wet.connect(conv);
+          conv.connect(this.master);
 
           const sr = this.ctx.sampleRate;
           const len = sr * 2.5;
@@ -5834,7 +5849,7 @@ body.time-scroll-open { overflow: hidden; }
           this.enabled = !this.enabled;
           const now = this.ctx.currentTime;
           this.master.gain.cancelScheduledValues(now);
-          this.master.gain.setTargetAtTime(this.enabled ? 0.56 : 0.0001, now, 0.14);
+          this.master.gain.setTargetAtTime(this.enabled ? 0.5 : 0.0001, now, 0.14);
 
           if (this.enabled) {
             this.startAmbient();
@@ -5857,8 +5872,8 @@ body.time-scroll-open { overflow: hidden; }
             const loop = () => {
               if (!this.enabled) return;
               const f = this.scale[Math.floor(Math.random() * this.scale.length)];
-              this.playChime(f, 0.042, 3.8);
-              this.ambientTimer = setTimeout(loop, 1950 + Math.random() * 2500);
+              this.playChime(f, 0.03, 3.8);
+              this.ambientTimer = setTimeout(loop, 3200 + Math.random() * 3600);
             };
             loop();
           }
@@ -5867,15 +5882,15 @@ body.time-scroll-open { overflow: hidden; }
           if (this.droneNodes.length === 0 && this.ctx) {
             const droneLp = this.ctx.createBiquadFilter();
             droneLp.type = "lowpass";
-            droneLp.frequency.value = 340;
+            droneLp.frequency.value = 250;
             const dg = this.ctx.createGain();
-            dg.gain.value = 0.032;
+            dg.gain.value = 0.013;
             droneLp.connect(dg);
             dg.connect(this.master);
 
             [130.81, 196.0].forEach((freq) => {
               const osc = this.ctx.createOscillator();
-              osc.type = "triangle";
+              osc.type = "sine";
               osc.frequency.value = freq;
               osc.connect(droneLp);
               osc.start();
@@ -5905,9 +5920,9 @@ body.time-scroll-open { overflow: hidden; }
 
           o1.type = "sine";
           o1.frequency.setValueAtTime(freq, now);
-          o2.type = "triangle";
-          o2.frequency.setValueAtTime(freq * 2, now);
-          g2.gain.setValueAtTime(0.14, now);
+          o2.type = "sine";
+          o2.frequency.setValueAtTime(freq * 2.004, now);
+          g2.gain.setValueAtTime(0.05, now);
 
           g.gain.setValueAtTime(0.0001, now);
           g.gain.linearRampToValueAtTime(vol, now + 0.025);
@@ -5928,13 +5943,13 @@ body.time-scroll-open { overflow: hidden; }
           const now = this.ctx.currentTime;
           const base = 146.83;
           const partials = [
-            { ratio: 0.5, amp: 0.28, dur: 6.2 },
-            { ratio: 1.0, amp: 0.34, dur: 5.4 },
-            { ratio: 1.5, amp: 0.14, dur: 4.1 },
-            { ratio: 2.0, amp: 0.2, dur: 3.6 },
-            { ratio: 2.42, amp: 0.15, dur: 2.8 },
-            { ratio: 3.01, amp: 0.1, dur: 2.1 },
-            { ratio: 4.18, amp: 0.06, dur: 1.3 }
+            { ratio: 0.5, amp: 0.14, dur: 6.2 },
+            { ratio: 1.0, amp: 0.19, dur: 5.4 },
+            { ratio: 1.5, amp: 0.07, dur: 4.1 },
+            { ratio: 2.0, amp: 0.1, dur: 3.6 },
+            { ratio: 2.42, amp: 0.07, dur: 2.8 },
+            { ratio: 3.01, amp: 0.045, dur: 2.1 },
+            { ratio: 4.18, amp: 0.025, dur: 1.3 }
           ];
 
           partials.forEach((p) => {
@@ -5964,7 +5979,7 @@ body.time-scroll-open { overflow: hidden; }
           strike.type = "triangle";
           strike.frequency.setValueAtTime(920, now);
           strike.frequency.exponentialRampToValueAtTime(220, now + 0.14);
-          sg.gain.setValueAtTime(0.24, now);
+          sg.gain.setValueAtTime(0.1, now);
           sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
           strike.connect(sg);
           sg.connect(this.echo);
@@ -5981,7 +5996,7 @@ body.time-scroll-open { overflow: hidden; }
 
           const ng = this.ctx.createGain();
           ng.gain.setValueAtTime(0.001, now);
-          ng.gain.linearRampToValueAtTime(0.24, now + 0.04);
+          ng.gain.linearRampToValueAtTime(0.09, now + 0.05);
           ng.gain.exponentialRampToValueAtTime(0.0001, now + 1.65);
 
           src.connect(bp);
@@ -6001,7 +6016,7 @@ body.time-scroll-open { overflow: hidden; }
             osc.type = "triangle";
             osc.frequency.setValueAtTime(420 + i * 65, t);
             osc.frequency.exponentialRampToValueAtTime(190, t + 0.05);
-            g.gain.setValueAtTime(0.11, t);
+            g.gain.setValueAtTime(0.055, t);
             g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
             osc.connect(g);
             g.connect(this.master);
@@ -6022,7 +6037,7 @@ body.time-scroll-open { overflow: hidden; }
           bp.frequency.exponentialRampToValueAtTime(1700, now + 0.45);
           const g = this.ctx.createGain();
           g.gain.setValueAtTime(0.001, now);
-          g.gain.linearRampToValueAtTime(0.045, now + 0.06);
+          g.gain.linearRampToValueAtTime(0.028, now + 0.06);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 0.52);
           src.connect(bp);
           bp.connect(g);
@@ -6034,13 +6049,15 @@ body.time-scroll-open { overflow: hidden; }
         playBurst(power = 1, crackle = false) {
           if (!this.enabled || !this.ctx || !this.noiseBuffer) return;
           const now = this.ctx.currentTime;
+          if (now - (this._lastBurst || -9) < 0.085) return;
+          this._lastBurst = now;
 
           const sub = this.ctx.createOscillator();
           const sg = this.ctx.createGain();
           sub.type = "sine";
           sub.frequency.setValueAtTime(135, now);
           sub.frequency.exponentialRampToValueAtTime(30, now + 0.52);
-          sg.gain.setValueAtTime(0.28 * power, now);
+          sg.gain.setValueAtTime(0.14 * power, now);
           sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.68);
           sub.connect(sg);
           sg.connect(this.master);
@@ -6054,7 +6071,7 @@ body.time-scroll-open { overflow: hidden; }
           lp.frequency.setValueAtTime(2600, now);
           lp.frequency.exponentialRampToValueAtTime(240, now + 1.35);
           const ag = this.ctx.createGain();
-          ag.gain.setValueAtTime(0.22 * power, now);
+          ag.gain.setValueAtTime(0.095 * power, now);
           ag.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
           air.connect(lp);
           lp.connect(ag);
@@ -6071,7 +6088,7 @@ body.time-scroll-open { overflow: hidden; }
               hp.type = "highpass";
               hp.frequency.value = 2800;
               const pg = this.ctx.createGain();
-              pg.gain.setValueAtTime(0.075, t);
+              pg.gain.setValueAtTime(0.04, t);
               pg.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
               pop.connect(hp);
               hp.connect(pg);
@@ -6085,13 +6102,13 @@ body.time-scroll-open { overflow: hidden; }
         playCountdownStep(step) {
           if (!this.enabled || !this.ctx) return;
           const idx = Math.max(0, Math.min(this.scale.length - 1, 10 - step));
-          this.playChime(this.scale[idx] * 1.25, 0.16, 1.8);
+          this.playChime(this.scale[idx] * 1.25, 0.105, 1.8);
         }
 
         playGrandChord() {
           if (!this.enabled || !this.ctx) return;
           [261.63, 329.63, 392.0, 523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
-            setTimeout(() => this.playChime(f, 0.14, 4.2), idx * 75);
+            setTimeout(() => this.playChime(f, 0.085, 4.2), idx * 75);
           });
         }
       }
@@ -12976,14 +12993,14 @@ body.time-scroll-open { overflow: hidden; }
             src.loop = true;
             const bp = ctx.createBiquadFilter();
             bp.type = "bandpass";
-            bp.frequency.value = 430;
-            bp.Q.value = 0.55;
+            bp.frequency.value = 360;
+            bp.Q.value = 0.9;
             const g = ctx.createGain();
-            g.gain.value = 0.032;
+            g.gain.value = 0.012;
             const lfo = ctx.createOscillator();
             lfo.frequency.value = 0.075;
             const lg = ctx.createGain();
-            lg.gain.value = 0.014;
+            lg.gain.value = 0.005;
             lfo.connect(lg);
             lg.connect(g.gain);
             src.connect(bp);
@@ -13008,7 +13025,7 @@ body.time-scroll-open { overflow: hidden; }
       try {
         const now = ctx.currentTime;
         const base = 174.61;
-        const parts = [[1, 0.05, 4.6], [1.51, 0.03, 3.8], [2.08, 0.02, 3.0], [2.94, 0.012, 2.2]];
+        const parts = [[1, 0.028, 4.6], [1.51, 0.016, 3.8], [2.08, 0.01, 3.0], [2.94, 0.006, 2.2]];
         for (const [ratio, amp, dur] of parts) {
           const o = ctx.createOscillator();
           const g = ctx.createGain();
@@ -13043,8 +13060,8 @@ body.time-scroll-open { overflow: hidden; }
           o.start(t);
           o.stop(t + dur + 0.04);
         };
-        mk(now, 58, 40, 0.095 * strength, 0.2);
-        mk(now + 0.135, 52, 36, 0.06 * strength, 0.22);
+        mk(now, 58, 40, 0.05 * strength, 0.2);
+        mk(now + 0.135, 52, 36, 0.03 * strength, 0.22);
       } catch (_) {}
     },
     playPanBurst(pan, power) {
@@ -13052,6 +13069,8 @@ body.time-scroll-open { overflow: hidden; }
       if (!ctx) return;
       try {
         const now = ctx.currentTime;
+        if (now - (this._lastPan || -9) < 0.08) return;
+        this._lastPan = now;
         const out = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
         if (out) out.pan.value = clamp(pan, -1, 1);
         const dest = out || sound.master;
@@ -13063,7 +13082,7 @@ body.time-scroll-open { overflow: hidden; }
         sub.frequency.setValueAtTime(118, now);
         sub.frequency.exponentialRampToValueAtTime(34, now + 0.5);
         sg.gain.setValueAtTime(0.001, now);
-        sg.gain.linearRampToValueAtTime(0.11 * power, now + 0.02);
+        sg.gain.linearRampToValueAtTime(0.055 * power, now + 0.02);
         sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.7);
         sub.connect(sg);
         sg.connect(dest);
@@ -13080,7 +13099,7 @@ body.time-scroll-open { overflow: hidden; }
           bp.frequency.exponentialRampToValueAtTime(420, now + 0.8);
           const g = ctx.createGain();
           g.gain.setValueAtTime(0.0001, now);
-          g.gain.linearRampToValueAtTime(0.055 * power, now + 0.04);
+          g.gain.linearRampToValueAtTime(0.028 * power, now + 0.04);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
           src.connect(bp);
           bp.connect(g);
@@ -14273,7 +14292,7 @@ body.time-scroll-open { overflow: hidden; }
         o.type = opts.type || "sine";
         o.frequency.setValueAtTime(freq * ratio, t0);
         g.gain.setValueAtTime(0.0001, t0);
-        g.gain.linearRampToValueAtTime((opts.gain || 0.045) * amp, t0 + 0.012);
+        g.gain.linearRampToValueAtTime((opts.gain || 0.03) * amp, t0 + 0.012);
         g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * (1 + (ratio > 1 ? 0.15 : 0)));
         o.connect(g);
         g.connect(dest);
@@ -14291,8 +14310,8 @@ body.time-scroll-open { overflow: hidden; }
   }
 
   function playSheepBell(pan) {
-    wxTone(880, { pan: pan || 0, gain: 0.04, dur: 1.3, parts: [[1, 1], [1.5, 0.32], [2.75, 0.1]] });
-    wxTone(1318.5, { pan: pan || 0, gain: 0.018, dur: 0.9, delay: 0.04, parts: [[1, 1], [2, 0.12]] });
+    wxTone(880, { pan: pan || 0, gain: 0.026, dur: 1.3, parts: [[1, 1], [1.5, 0.26], [2.75, 0.08]] });
+    wxTone(1318.5, { pan: pan || 0, gain: 0.011, dur: 0.9, delay: 0.04, parts: [[1, 1], [2, 0.12]] });
   }
 
   /* ---------- 闲章与心纹 ---------- */
